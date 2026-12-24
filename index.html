@@ -30,8 +30,10 @@ button,select,input{font:inherit;color:inherit}
   border:1px solid #2a4b6e;border-radius:14px;padding:6px}
 .bar button{flex:0 0 auto;background:rgba(142,173,200,.12);border:1px solid var(--soft);border-radius:10px;
   padding:9px 12px;font-size:.9rem;cursor:pointer}
-.dt{position:relative;flex:1 1 auto;text-align:center;font-weight:700;font-size:1.02rem;padding:8px 4px;cursor:pointer}
-.dt input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.dt{flex:1 1 auto;text-align:center;min-width:0}
+.dtl{position:relative;display:block;font-weight:700;font-size:1.02rem;padding:6px 4px 0;cursor:pointer}
+.dtl input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.hj{color:var(--amber);font-size:.9rem;padding:2px 0 4px;cursor:pointer;user-select:none}
 .todayb{display:none;margin:10px auto 0;background:rgba(255,193,7,.16);border:1px solid var(--amber);color:var(--amber);
   border-radius:999px;padding:7px 20px;font-size:.9rem;cursor:pointer}
 .todayb.show{display:block}
@@ -67,10 +69,13 @@ select option{background:#0e2033;color:#fff}
 #mwrap.show{display:block}
 .mnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .mnav button{background:rgba(142,173,200,.12);border:1px solid var(--soft);border-radius:10px;padding:9px 12px;font-size:.9rem;cursor:pointer}
-.mnav .mt{font-weight:700;font-size:1.05rem}
+.mnav .mt{display:flex;flex-direction:column;align-items:center;text-align:center;font-weight:700;font-size:1.05rem;line-height:1.35}
+.mnav .mt small{color:var(--amber);font-size:.78rem;font-weight:400}
+td.hd{color:var(--amber);font-size:.85rem;font-weight:600}
+th.hd{color:var(--amber)}
 #month{overflow:auto;padding:4px 0}
 table{border-collapse:collapse;width:100%;font-size:.95rem;font-variant-numeric:tabular-nums}
-th,td{padding:9px 6px;text-align:center;border-bottom:1px solid var(--soft);white-space:nowrap}
+th,td{padding:9px 4px;text-align:center;border-bottom:1px solid var(--soft);white-space:nowrap}
 th{color:var(--muted);font-weight:600;position:sticky;top:0;background:#132b44}
 td.d{color:var(--muted);font-weight:700}
 td.d small{display:block;font-weight:400;font-size:.7rem;opacity:.85}
@@ -84,7 +89,10 @@ tr.sel td{background:linear-gradient(90deg,rgba(0,137,123,.3),rgba(255,193,7,.2)
 <main>
   <div class="bar">
     <button id="prevd" type="button">السابق</button>
-    <label class="dt"><span id="date"></span><input id="pick" type="date" aria-label="اختيار اليوم"></label>
+    <div class="dt">
+      <label class="dtl"><span id="date"></span><input id="pick" type="date" aria-label="اختيار اليوم"></label>
+      <div class="hj" id="hijri" title="اضغط لتصحيح التاريخ الهجري بيوم"></div>
+    </div>
     <button id="nextd" type="button">التالي</button>
   </div>
   <button id="todayb" class="todayb" type="button">العودة إلى اليوم</button>
@@ -104,7 +112,7 @@ tr.sel td{background:linear-gradient(90deg,rgba(0,137,123,.3),rgba(255,193,7,.2)
     <div style="padding:12px 12px 0">
       <div class="mnav">
         <button id="prevm" type="button">الشهر السابق</button>
-        <span class="mt" id="mt"></span>
+        <span class="mt"><span id="mt"></span><small id="mth"></small></span>
         <button id="nextm" type="button">الشهر التالي</button>
       </div>
     </div>
@@ -159,6 +167,14 @@ const wdLong=new Intl.DateTimeFormat("ar-TN-u-nu-latn",{weekday:"long",day:"nume
 const wdShort=new Intl.DateTimeFormat("ar-TN-u-nu-latn",{weekday:"short",timeZone:"UTC"});
 const monFmt=new Intl.DateTimeFormat("ar-TN-u-nu-latn",{month:"long",year:"numeric",timeZone:"UTC"});
 
+let hadj=parseInt(store.get("hadj")||"0",10)||0;
+const hFmt=new Intl.DateTimeFormat("ar-TN-u-ca-islamic-umalqura-nu-latn",{day:"numeric",month:"long",year:"numeric",timeZone:"UTC"});
+function renderHijri(n){
+  let ms=Date.UTC(sel.year,sel.month-1,sel.day,12)+hadj*86400000;
+  if(following && n.hour*60+n.minute>=dayTimes(sel.month,sel.day)[3]) ms+=86400000; // the Islamic day starts at Maghrib
+  let t=hFmt.format(new Date(ms)); if(t.indexOf("هـ")<0) t+=" هـ";
+  document.getElementById("hijri").textContent=t+(hadj?" ("+(hadj>0?"+":"")+hadj+")":"");
+}
 function renderDate(){
   document.getElementById("date").textContent=wdLong.format(new Date(Date.UTC(sel.year,sel.month-1,sel.day,12)));
   document.getElementById("pick").value=sel.year+"-"+pad(sel.month)+"-"+pad(sel.day);
@@ -193,12 +209,19 @@ function renderNext(n){
 
 function renderMonth(n){
   document.getElementById("mt").textContent=monFmt.format(new Date(Date.UTC(sel.year,sel.month-1,1,12)));
-  let h='<table><thead><tr><th>اليوم</th>'+NAMES.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>';
-  for(let d=1; d<=dim(sel.year,sel.month); d++){
+  const hp=d=>{ const o={}; hFmt.formatToParts(new Date(Date.UTC(sel.year,sel.month-1,d,12)+hadj*86400000)).forEach(x=>{ if(x.type!=="literal") o[x.type]=x.value }); return o; };
+  const last=dim(sel.year,sel.month), hs=[];
+  for(let d=1; d<=last; d++) hs.push(hp(d));
+  const mm=[]; hs.forEach(o=>{ const k=o.month+"|"+o.year; if(!mm.length||mm[mm.length-1].k!==k) mm.push({k:k,m:o.month,y:o.year}); });
+  document.getElementById("mth").textContent = mm.every(x=>x.y===mm[0].y)
+    ? mm.map(x=>x.m).join(" – ")+" "+mm[0].y+" هـ"
+    : mm.map(x=>x.m+" "+x.y).join(" – ")+" هـ";
+  let h='<table><thead><tr><th>اليوم</th><th class="hd">هجري</th>'+NAMES.map(x=>'<th>'+x+'</th>').join("")+'</tr></thead><tbody>';
+  for(let d=1; d<=last; d++){
     const t=dayTimes(sel.month,d);
     const isT=(sel.year===n.year&&sel.month===n.month&&d===n.day);
     const wd=wdShort.format(new Date(Date.UTC(sel.year,sel.month-1,d,12)));
-    h+='<tr class="rw'+(d===sel.day?' sel':'')+'" data-d="'+d+'"><td class="d'+(isT?' istoday':'')+'">'+d+'<small>'+wd+'</small></td>'+t.map(x=>'<td>'+hhmm(x)+'</td>').join("")+'</tr>';
+    h+='<tr class="rw'+(d===sel.day?' sel':'')+'" data-d="'+d+'"><td class="d'+(isT?' istoday':'')+'">'+d+'<small>'+wd+'</small></td><td class="hd">'+(hs[d-1].day==="1"?hs[d-1].day+" "+hs[d-1].month:hs[d-1].day)+'</td>'+t.map(x=>'<td>'+hhmm(x)+'</td>').join("")+'</tr>';
   }
   document.getElementById("month").innerHTML=h+'</tbody></table>';
 }
@@ -206,17 +229,18 @@ function renderMonth(n){
 function renderAll(){
   const n=tunisNow();
   if(following||!sel){ sel={year:n.year,month:n.month,day:n.day}; following=true; }
-  renderDate(); renderList(n); renderNext(n); renderMonth(n);
+  renderDate(); renderHijri(n); renderList(n); renderNext(n); renderMonth(n);
   renderAll.day=n.day;
 }
 setInterval(()=>{
   const n=tunisNow();
-  if(following&&n.day!==renderAll.day) renderAll(); else { renderNext(n); if(following&&n.second===0) renderList(n); }
+  if(following&&n.day!==renderAll.day) renderAll(); else { renderNext(n); if(following&&n.second===0){ renderList(n); renderHijri(n); } }
 },1000);
 
 document.getElementById("prevd").onclick=()=>setSel(sel.year,sel.month,sel.day-1);
 document.getElementById("nextd").onclick=()=>setSel(sel.year,sel.month,sel.day+1);
 document.getElementById("todayb").onclick=()=>{ following=true; sel=null; renderAll(); };
+document.getElementById("hijri").onclick=()=>{ hadj=[0,1,2,-2,-1][([0,1,2,-2,-1].indexOf(hadj)+1)%5]; store.set("hadj",String(hadj)); renderHijri(tunisNow()); };
 document.getElementById("prevm").onclick=()=>shiftMonth(-1);
 document.getElementById("nextm").onclick=()=>shiftMonth(1);
 document.getElementById("pick").onchange=e=>{
